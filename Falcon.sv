@@ -23,10 +23,24 @@
 
 module emu
 (
+`ifdef MISTER_CHAMELEON96
+	`include "template/sys/emu_ports.vh"
+`else
 	`include "sys/emu_ports.vh"
+`endif
 );
 
 ///////// Default values for ports not used in this core /////////
+
+`ifdef MISTER_CHAMELEON96
+// The entire 24-bit Falcon bus fits in DDR3L. Leave the loan I/O idle.
+assign {PSRAM_CE_N, PSRAM2_CE_N} = 2'b11;
+assign {PSRAM_SCLK, PSRAM2_SCLK} = 2'b00;
+assign {PSRAM_SIO_OE, PSRAM2_SIO_OE} = 8'd0;
+assign {PSRAM_SIO_OUT, PSRAM2_SIO_OUT} = 8'd0;
+assign ADC_BUS = 'Z;
+assign USER_OUT = '1;
+`endif
 
 assign UART_DTR = 0;
 assign {SD_SCK, SD_MOSI, SD_CS} = 'Z;
@@ -97,8 +111,10 @@ localparam CONF_STR = {
 	"O[13:12],TT-RAM,64 MB,128 MB,256 MB,None;",
 	"O[5:4],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"O[6],UART,Serial,MIDI;",
+`ifndef MISTER_CHAMELEON96
 	"O[19],MT32-pi,MT-32,SoundFont;",
 	"O[21:20],MT32-pi ROM,MT-32 v1,MT-32 v2,CM-32L;",
+`endif
 	"O[18],Serial handshake,Off,RTS/CTS;",
 	"O[22],Handshake port,Modem 1,Modem 2;",
 	"O[14],Network (SCSI 4),Off,DaynaPORT;",
@@ -123,8 +139,10 @@ localparam CONF_STR = {
 	"O[3],ST-RAM,14 MB,4 MB;",
 	"O[5:4],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"O[6],UART,Serial,MIDI;",
+`ifndef MISTER_CHAMELEON96
 	"O[19],MT32-pi,MT-32,SoundFont;",
 	"O[21:20],MT32-pi ROM,MT-32 v1,MT-32 v2,CM-32L;",
+`endif
 	"O[9],CPU,32 MHz turbo,Falcon 16 MHz;",
 	"O[10],Timing counters,Off,On;",
 `ifdef FALCON_CPU060
@@ -178,6 +196,7 @@ wire  [7:0] sd_buff_dout;
 wire  [7:0] sd_buff_din[7];
 wire        sd_buff_wr;
 
+wire clk_sys;   // 32 MHz: CPU, chipset, DSP, DDR3
 hps_io #(.CONF_STR(CONF_STR), .CONF_STR_BRAM(1), .VDNUM(7)) hps_io
 (
 	.clk_sys(clk_sys),
@@ -226,7 +245,6 @@ hps_io #(.CONF_STR(CONF_STR), .CONF_STR_BRAM(1), .VDNUM(7)) hps_io
 
 ///////////////////////   CLOCKS   ///////////////////////////////
 
-wire clk_sys;   // 32 MHz: CPU, chipset, DSP, DDR3
 wire clk_cpu;   // 50 MHz: the ap060 build's processor (asynchronous to clk_sys, Falcon.sdc)
 wire pll_locked;
 pll pll
@@ -245,7 +263,16 @@ pll pll
 wire rom_download  = ioctl_download && (ioctl_index[5:0] <= 6'd1);
 wire cart_download = ioctl_download && (ioctl_index[5:0] == 6'd2);
 reg  rom_loaded = 0;
+`ifdef MISTER_CHAMELEON96
+// Reject wrapping writes and keep the CPU stopped through the final transfer.
+wire loader_wr = ioctl_wr && ((rom_download && ioctl_addr < 27'h80000) ||
+                              (cart_download && ioctl_addr < 27'h20000));
+always @(posedge clk_sys) if (rom_download && ioctl_wr)
+	rom_loaded <= ioctl_addr < 27'h80000;
+`else
+wire loader_wr = ioctl_wr & (rom_download | cart_download);
 always @(posedge clk_sys) if (rom_download) rom_loaded <= 1;
+`endif
 
 // A RAM TOS (TOS 4.92) starts with its loader: move #$2700,sr ($46FC2700).
 // Remember the first longword of the TOS download to recognise it.
@@ -283,11 +310,14 @@ wire fpu_hold = ~fpu_wait[27];
 `else
 wire fpu_hold = 0;
 `endif
+wire ld_busy;
 wire reset      = cold_reset | RESET | status[0] | status[8] | buttons[1] |
+`ifdef MISTER_CHAMELEON96
+                  ld_busy |
+`endif
                   rom_download | cart_download | nv_busy | ~rom_loaded | fpu_hold;
 
 wire [23:0] ld_addr = rom_download ? {5'b11100, ioctl_addr[18:0]} : {7'b1111101, ioctl_addr[16:0]};
-wire        ld_busy;
 assign ioctl_wait = ld_busy;
 
 // The controller survives machine resets and saves after one quiet second.
@@ -339,11 +369,19 @@ wire       ser_hs = status[18] & ~status[6];
 wire       ser_hs = 0;
 `endif
 
+`ifdef MISTER_CHAMELEON96
+// No DE10 ADC or user port on this board. Keep UART MIDI available.
+assign mic_l = 16'sd0;
+assign mic_r = 16'sd0;
+wire user_midi_rx = 1'b1;
+`else
+wire user_midi_rx;
 falcon_audio_adc #(.CLK_HZ(32000000)) audio_adc
 (
 	.clk(clk_sys), .reset(reset), .ADC_BUS(ADC_BUS),
 	.mic_l(mic_l), .mic_r(mic_r), .sample_stb()
 );
+`endif
 
 `ifdef FALCON_TT
 falcon_system #(.CLK_HZ(32000000), .TT(1)) system
@@ -380,7 +418,7 @@ falcon_system #(.CLK_HZ(32000000), .TT(0)) system   // no TT paths in the arbite
 	.tstat_en(status[10]),
 	.fast_ram(status[12:11]),
 
-	.ld_wr(ioctl_wr & (rom_download | cart_download)),
+	.ld_wr(loader_wr),
 	.ld_addr(ld_addr),
 	.ld_data(ioctl_dout),
 	.ld_busy(ld_busy),
@@ -440,11 +478,15 @@ assign UART_TXD  = status[6] ? midi_tx : ser_tx;
 // RTS/CTS (TT, OSD): the pins are active low; without it RTS stays asserted
 assign UART_RTS  = ser_hs & ~ser_rts;
 
+`ifdef MISTER_CHAMELEON96
+assign AUDIO_L = audio_l;
+assign AUDIO_R = audio_r;
+`else
 // MIDI on the user port (sys/mt32pi.sv), whatever the UART option says: MIDI out
 // to pin 1, MIDI in from pin 0 (or the MT32-pi's), and an MT32-pi's I2S audio
 // mixed in once it has answered on I2C
 wire [15:0] mt32_i2s_l, mt32_i2s_r;
-wire        mt32_available, user_midi_rx;
+wire        mt32_available;
 
 mt32pi mt32pi
 (
@@ -478,6 +520,7 @@ endfunction
 
 assign AUDIO_L = mt32_available ? mix(audio_l, mt32_i2s_l) : audio_l;
 assign AUDIO_R = mt32_available ? mix(audio_r, mt32_i2s_r) : audio_r;
+`endif
 
 assign LED_USER = fdd_led;
 assign LED_DISK = {1'b0, hdd_led};
@@ -485,6 +528,14 @@ assign LED_DISK = {1'b0, hdd_led};
 ///////////////////////   VIDEO    ///////////////////////////////
 
 assign CLK_VIDEO = clk_sys;
+`ifdef MISTER_CHAMELEON96
+falcon_video video_out (
+	.clk(clk_sys), .standby(reset), .ce(ce_pix), .hs(hs), .vs(vs),
+	.de(~(hblank | vblank)), .rgb({r,g,b}),
+	.pixel(CE_PIXEL), .hsync(VGA_HS), .vsync(VGA_VS), .active(VGA_DE),
+	.color({VGA_R,VGA_G,VGA_B})
+);
+`else
 assign CE_PIXEL  = ce_pix;
 
 assign VGA_DE = ~(hblank | vblank);
@@ -493,5 +544,6 @@ assign VGA_VS = vs;
 assign VGA_R  = r;
 assign VGA_G  = g;
 assign VGA_B  = b;
+`endif
 
 endmodule

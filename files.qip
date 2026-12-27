@@ -53,6 +53,8 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/falcon/falcon_scsi.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/falcon/falcon_lpt.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/falcon/falcon_slm.sv
 # device modules are appended here as they are integrated
-set_global_assignment -name QIP_FILE rtl/pll.qip
-set_global_assignment -name SDC_FILE Falcon.sdc
+if {![info exists ch96_project]} {
+    set_global_assignment -name QIP_FILE rtl/pll.qip
+    set_global_assignment -name SDC_FILE Falcon.sdc
+}
 set_global_assignment -name SYSTEMVERILOG_FILE Falcon.sv

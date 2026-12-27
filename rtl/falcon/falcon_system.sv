@@ -694,7 +694,16 @@ falcon_ddr_arb ddr_arb
 	.s_readdata(DDRAM_DOUT), .s_readdatavalid(DDRAM_DOUT_READY)
 );
 `else
-assign DDRAM_ADDR = ma_addr, DDRAM_BURSTCNT = ma_burstcnt, DDRAM_RD = ma_rd, DDRAM_WE = ma_we;
+`ifdef MISTER_CHAMELEON96
+// Translate only at the physical port. The blitter and cache tags still
+// see guest addresses. The three 2 MiB scaler slots end at 0x1EDFFFFF.
+// 64-bit beats, byte window 0x1EE00000..0x1FDFFFFF (Falcon030 only).
+localparam [28:0] CH96_BASE = 32'h1EE00000 >> 3;
+assign DDRAM_ADDR = CH96_BASE + {8'd0, ma_addr[20:0]};
+`else
+assign DDRAM_ADDR = ma_addr;
+`endif
+assign DDRAM_BURSTCNT = ma_burstcnt, DDRAM_RD = ma_rd, DDRAM_WE = ma_we;
 assign DDRAM_DIN = ma_din, DDRAM_BE = ma_be;
 assign ma_busy = DDRAM_BUSY, ma_dout = DDRAM_DOUT, ma_dout_ready = DDRAM_DOUT_READY;
 assign fr_waitrequest = 1'b1, fr_readdata = 64'd0, fr_readdatavalid = 1'b0;

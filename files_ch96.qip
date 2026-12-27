@@ -1,0 +1,6 @@
+# The template supplies rtl/pll.qip. Only the 32 MHz output is used.
+set ch96_project 1
+source files_030.qip
+source files.qip
+unset ch96_project
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/ch96/falcon_video.sv

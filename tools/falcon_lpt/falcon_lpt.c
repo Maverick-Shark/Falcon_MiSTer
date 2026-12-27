@@ -51,7 +51,11 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
+#ifdef MISTER_CHAMELEON96
+#define LPT_PHYS   0x1FCB8000u  /* 0x1EE00000 + 0xEB8000 */
+#else
 #define LPT_PHYS   0x30EB8000u
+#endif
 #define LPT_SIZE   0x2000u
 #define MAGIC      0x4C50
 #define HEARTBEAT  0x02
