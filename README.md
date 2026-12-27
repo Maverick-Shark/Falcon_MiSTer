@@ -1,5 +1,7 @@
 # Falcon_MiSTer
 
+**Chameleon96** users can find the [Falcon030 installation guide, DDR3L map and build instructions](CH96.md) and [dated RBF files](releases/) on this branch. The hardware results below refer to the original DE10-Nano build.
+
 Atari Falcon030 core for MiSTer (DE10-Nano).
 
 - CPU: [AP68030](https://github.com/apolkosnik/AP68030), a pin-level MC68030
